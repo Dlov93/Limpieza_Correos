@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Limpiador y Validador de Correos</title>
+  <!-- Bootstrap 5 Local (para funcionar también sin internet en el .exe) -->
+  <link rel="stylesheet" href="/static/css/bootstrap.min.css" />
+  <style>
+    body {
+      background-color: #f4f6f9;
+    }
+    .card {
+      border: none;
+      border-radius: 12px;
+    }
+    .badge-dominio {
+      font-size: 0.85rem;
+      font-weight: 500;
+      padding: 0.45em 0.75em;
+    }
+    .lista-scroll {
+      max-height: 210px;
+      overflow-y: auto;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Contenedor flotante para alertas bonitas -->
+  <div id="contenedor-alertas" class="position-fixed top-0 end-0 p-3" style="z-index: 1080; max-width: 430px;"></div>
+
+  <!-- Barra superior -->
+  <nav class="navbar navbar-dark bg-dark shadow-sm mb-4">
+    <div class="container">
+      <span class="navbar-brand fw-semibold mb-0 h1">
+        Limpiador y Validador de Correos Excel
+      </span>
+    </div>
+  </nav>
+
+  <div class="container pb-5">
+    <div class="row g-4">
+
+      <!-- COLUMNA IZQUIERDA: PROCESAMIENTO DE EXCEL -->
+      <div class="col-lg-7">
+        <div class="card shadow-sm p-4 mb-4">
+          <h5 class="fw-bold mb-3">1. Cargar y limpiar archivo Excel</h5>
+
+          <form id="formProcesar">
+            <!-- Paso A: Seleccionar archivo -->
+            <div class="mb-3">
+              <label for="inputExcel" class="form-label fw-semibold">Selecciona el archivo (.xlsx o .xls)</label>
+              <input
+                type="file"
+                class="form-control"
+                id="inputExcel"
+                accept=".xlsx,.xls"
+                required
+              />
+              <div class="form-text">El archivo puede tener cualquier cantidad de columnas.</div>
+            </div>
+
+            <!-- Paso B: Elegir columna (se activa automáticamente al cargar el Excel) -->
+            <div class="mb-4">
+              <label for="selectColumna" class="form-label fw-semibold">
+                Columna donde están los correos electrónicos
+              </label>
+              <select class="form-select" id="selectColumna" disabled required>
+                <option value="">Primero selecciona un archivo Excel...</option>
+              </select>
+              <div class="form-text">
+                Detectamos todas las columnas del archivo (A, B, ..., AA, etc.) por su nombre.
+              </div>
+            </div>
+
+            <!-- Botón procesar -->
+            <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold" id="btnProcesar">
+              <span id="spinnerProcesar" class="spinner-border spinner-border-sm me-2 d-none" role="status"></span>
+              Limpiar y Validar Correos
+            </button>
+          </form>
+        </div>
+
+        <!-- SECCIÓN DE RESULTADOS Y DESCARGAS (Oculta hasta procesar) -->
+        <div id="seccionResultados" class="card shadow-sm p-4 d-none">
+          <h5 class="fw-bold mb-3">2. Resultados de la limpieza</h5>
+
+          <div class="row g-2 text-center mb-4">
+            <div class="col-6 col-sm-3">
+              <div class="p-2 bg-light rounded">
+                <div class="small text-muted">Total filas</div>
+                <div class="fs-5 fw-bold" id="statTotal">0</div>
+              </div>
+            </div>
+            <div class="col-6 col-sm-3">
+              <div class="p-2 bg-success bg-opacity-10 text-success rounded">
+                <div class="small">Válidos</div>
+                <div class="fs-5 fw-bold" id="statValidos">0</div>
+              </div>
+            </div>
+            <div class="col-6 col-sm-3">
+              <div class="p-2 bg-danger bg-opacity-10 text-danger rounded">
+                <div class="small">Inválidos / Vacíos</div>
+                <div class="fs-5 fw-bold" id="statInvalidos">0</div>
+              </div>
+            </div>
+            <div class="col-6 col-sm-3">
+              <div class="p-2 bg-info bg-opacity-10 text-dark rounded">
+                <div class="small">Normalizados</div>
+                <div class="fs-5 fw-bold" id="statCorregidos">0</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="d-grid gap-2 d-md-flex">
+            <button type="button" class="btn btn-success flex-fill py-2 fw-semibold" id="btnDescargarValidos">
+              Descargar Excel Válidos (Filas completas)
+            </button>
+            <button type="button" class="btn btn-outline-danger flex-fill py-2 fw-semibold" id="btnDescargarInvalidos">
+              Descargar Excel Inválidos / Vacíos
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- COLUMNA DERECHA: GESTIÓN DE DOMINIOS Y TYPOS -->
+      <div class="col-lg-5">
+        <!-- Dominios Permitidos -->
+        <div class="card shadow-sm p-4 mb-4">
+          <h5 class="fw-bold mb-2">Dominios permitidos</h5>
+          <p class="text-muted small mb-3">
+            Solo se aceptarán correos pertenecientes a estos dominios. Puedes agregar nuevos aquí:
+          </p>
+
+          <form id="formNuevoDominio" class="input-group mb-3">
+            <input
+              type="text"
+              class="form-control"
+              id="inputNuevoDominio"
+              placeholder="ej. empresa.com.co"
+              required
+            />
+            <button class="btn btn-dark" type="submit">Agregar</button>
+          </form>
+
+          <div id="listaDominios" class="d-flex flex-wrap gap-2 lista-scroll p-2 bg-light rounded">
+            <!-- Se llena dinámicamente desde JS -->
+          </div>
+        </div>
+
+        <!-- Corrección de palabras mal escritas (Typos) -->
+        <div class="card shadow-sm p-4">
+          <h5 class="fw-bold mb-2">Corrección automática de dominios</h5>
+          <p class="text-muted small mb-3">
+            Registra errores frecuentes para que Python los corrija automáticamente antes de validar:
+          </p>
+
+          <form id="formNuevaCorreccion" class="row g-2 mb-3">
+            <div class="col-5">
+              <input
+                type="text"
+                class="form-control form-control-sm"
+                id="inputTypo"
+                placeholder="Mal: gamil.com"
+                required
+              />
+            </div>
+            <div class="col-5">
+              <input
+                type="text"
+                class="form-control form-control-sm"
+                id="inputCorrecto"
+                placeholder="Bien: gmail.com"
+                required
+              />
+            </div>
+            <div class="col-2 d-grid">
+              <button class="btn btn-primary btn-sm" type="submit">+</button>
+            </div>
+          </form>
+
+          <div class="lista-scroll border rounded">
+            <table class="table table-sm table-striped mb-0 small">
+              <thead class="table-light sticky-top">
+                <tr>
+                  <th>Escrito mal</th>
+                  <th>Se corrige a</th>
+                </tr>
+              </thead>
+              <tbody id="tablaCorrecciones">
+                <!-- Se llena dinámicamente desde JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Bootstrap 5 JS Local -->
+  <script src="/static/js/bootstrap.bundle.min.js"></script>
+  <!-- Lógica de la aplicación -->
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

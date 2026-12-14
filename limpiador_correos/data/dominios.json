@@ -1,14 +1,25 @@
 {
   "dominios_validos": [
+    "bomberosbogota.gov.co",
+    "correounivalle.edu.co",
+    "defensacivil.gov.co",
     "gmail.com",
     "hotmail.com",
-    "outlook.com",
-    "yahoo.com",
-    "yahoo.es",
+    "hotmail.es",
     "icloud.com",
     "live.com",
+    "minagricultura.gov.co",
+    "mintransporte.gov.co",
+    "misena.edu.co",
+    "outlook.com",
+    "outlook.es",
     "unad.edu.co",
-    "misena.edu.co"
+    "unadvirtual.edu.co",
+    "uniquindio.edu.co",
+    "utch.edu.co",
+    "utp.edu.co",
+    "yahoo.com",
+    "yahoo.es"
   ],
   "correcciones": {
     "gamil.com": "gmail.com",
