@@ -1,3 +1,4 @@
+import io
 import json
 import re
 import unicodedata
@@ -8,6 +9,7 @@ from zipfile import BadZipFile
 import pandas as pd
 
 EMAIL_REGEX = re.compile(r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$")
+REGEX_CORREO_FINAL = re.compile(r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,12}$")
 
 
 class ErrorValidacionExcel(Exception):
@@ -99,7 +101,21 @@ def corregir_dominio(dominio: str, dominios_validos: list, correcciones: dict) -
         return coincidencias[0]
     return dominio
 
-REGEX_CORREO_FINAL = re.compile(r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,12}$")
+
+def _extraer_mapa_correcciones(raw_correcciones) -> dict[str, str]:
+    mapa: dict[str, str] = {}
+    if isinstance(raw_correcciones, dict):
+        for k, v in raw_correcciones.items():
+            if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
+                mapa[k.strip().lower()] = v.strip().lower()
+    elif isinstance(raw_correcciones, list):
+        for item in raw_correcciones:
+            if isinstance(item, dict):
+                typo = str(item.get("typo", "")).strip().lower()
+                correcto = str(item.get("correcto", "")).strip().lower()
+                if typo and correcto:
+                    mapa[typo] = correcto
+    return mapa
 
 
 def limpiar_correo_individual(valor_crudo, correcciones: dict, dominios_permitidos: set) -> tuple[str, bool, bool, str]:
@@ -131,7 +147,7 @@ def limpiar_correo_individual(valor_crudo, correcciones: dict, dominios_permitid
     if not usuario or not dominio:
         return limpio, False, limpio != original, "Usuario o dominio vacío"
 
-    # 2. Aplicar regla de corrección de dominio si existe en dominios.json
+    # 2. Aplicar regla de corrección de dominio si existe
     if dominio in correcciones:
         dominio = correcciones[dominio]
 
@@ -153,22 +169,34 @@ def procesar_excel(
     contenido_bytes: bytes,
     columna_correo: str,
     ruta_json: Path,
-    dominios_activos: list[str] | None = None
+    dominios_activos: list[str] | None = None,
+    correcciones_activas: dict[str, str] | None = None,
 ):
     config = cargar_configuracion(ruta_json)
 
-    # Si el frontend envió los dominios chuleados, usamos esos; si no, usamos los básicos
+    # Dominios permitidos: los seleccionados en el frontend o, en su defecto, los básicos
     if dominios_activos is not None:
-        dominios_permitidos = {d.strip().lower() for d in dominios_activos if d.strip()}
+        dominios_permitidos = {str(d).strip().lower() for d in dominios_activos if str(d).strip()}
     else:
         dominios_permitidos = {
-            item["dominio"].lower() for item in config.get("dominios", []) if item.get("basico")
+            str(item["dominio"]).strip().lower()
+            for item in config.get("dominios", [])
+            if item.get("basico") and item.get("dominio")
         }
 
     if not dominios_permitidos:
         raise ErrorValidacionExcel("Debes seleccionar al menos un dominio permitido antes de procesar.")
 
-    correcciones = {k.lower(): v.lower() for k, v in config.get("correcciones", {}).items()}
+    # Correcciones activas: las seleccionadas en el frontend o, en su defecto, las básicas/configuradas
+    if correcciones_activas is not None:
+        correcciones = _extraer_mapa_correcciones(correcciones_activas)
+    else:
+        raw_corr = config.get("correcciones", [])
+        if isinstance(raw_corr, list):
+            basicas = [c for c in raw_corr if isinstance(c, dict) and c.get("basico")]
+            correcciones = _extraer_mapa_correcciones(basicas if basicas else raw_corr)
+        else:
+            correcciones = _extraer_mapa_correcciones(raw_corr)
 
     # Leer el archivo Excel desde bytes
     try:
