@@ -10,15 +10,61 @@ let configuracionInicialCargada = false;
 const REGEX_DOMINIO_FRONTEND = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,12}$/;
 const REGEX_TYPO_FRONTEND = /^[a-z0-9][a-z0-9.-]{1,80}[a-z0-9]$/;
 
-function validarFormatoDominio(texto, esTypo = false) {
+function diagnosticarDominio(texto, esTypo = false) {
   const limpio = texto.trim().toLowerCase();
-  if (!limpio || limpio.includes("@") || limpio.includes("/") || limpio.includes(" ") || limpio.includes("..")) {
-    return null;
+
+  if (!limpio) {
+    return { valido: false, error: "El campo está vacío. Escribe un dominio (ej. gmail.com)." };
   }
-  if (esTypo) {
-    return limpio.includes(".") && REGEX_TYPO_FRONTEND.test(limpio) ? limpio : null;
+  if (/\s/.test(limpio)) {
+    return { valido: false, error: "No se permiten espacios en blanco dentro del dominio." };
   }
-  return REGEX_DOMINIO_FRONTEND.test(limpio) ? limpio : null;
+  if (limpio.includes("@")) {
+    return { valido: false, error: "No escribas el correo completo ni '@', ingresa solo el dominio (ej. gmail.com)." };
+  }
+  if (limpio.includes("http://") || limpio.includes("https://") || limpio.includes("/")) {
+    return { valido: false, error: "No incluyas 'http://' ni barras '/', escribe solo el dominio." };
+  }
+  if (/[ñÑ]/.test(limpio) || /[áéíóúüÁÉÍÓÚÜ]/.test(limpio)) {
+    return { valido: false, error: "No se permite la letra 'ñ' ni vocales con tilde en el dominio." };
+  }
+  if (/[^a-z0-9.-]/.test(limpio)) {
+    const simbolos = [...new Set(limpio.match(/[^a-z0-9.-]/g))].join(" ");
+    return { valido: false, error: `Símbolos no permitidos detectados: (${simbolos}). Usa solo letras, números, puntos y guiones.` };
+  }
+  if (limpio.includes("..")) {
+    return { valido: false, error: "El dominio no puede contener dos puntos seguidos ('..')." };
+  }
+  if (!limpio.includes(".") || limpio.startsWith(".") || limpio.endsWith(".")) {
+    return { valido: false, error: "Falta una extensión válida después del punto (ej. .com, .edu.co)." };
+  }
+  if (limpio.startsWith("-") || limpio.endsWith("-") || limpio.includes(".-") || limpio.includes("-.")) {
+    return { valido: false, error: "Los guiones no pueden ir al inicio, al final ni pegados a un punto." };
+  }
+
+  const regex = esTypo ? REGEX_TYPO_FRONTEND : REGEX_DOMINIO_FRONTEND;
+  if (!regex.test(limpio)) {
+    return {
+      valido: false,
+      error: esTypo
+        ? "Formato de dominio mal escrito inválido (ej. gamil.com)."
+        : "Extensión inválida: después del último punto debe haber entre 2 y 12 letras (ej. .com, .co)."
+    };
+  }
+
+  return { valido: true, valor: limpio };
+}
+
+function mostrarErrorInline(idContenedor, mensaje) {
+  const el = document.getElementById(idContenedor);
+  if (!el) return;
+  if (mensaje) {
+    el.textContent = mensaje;
+    el.classList.remove("d-none");
+  } else {
+    el.textContent = "";
+    el.classList.add("d-none");
+  }
 }
 
 function extraerMensajeError(data, mensajePorDefecto) {
@@ -76,7 +122,6 @@ function renderizarConfiguracion(config) {
   const itemsDominios = config.dominios || [];
   const itemsCorrecciones = config.correcciones || [];
 
-  // La primera vez que carga la página, marcar solo los dominios y correcciones básicas
   if (!configuracionInicialCargada) {
     itemsDominios.forEach((item) => {
       if (item.basico) dominiosChuleados.add(item.dominio);
@@ -112,7 +157,6 @@ function renderizarConfiguracion(config) {
     label.appendChild(checkbox);
     label.appendChild(texto);
 
-    // Solo los dominios NO básicos muestran botón '×' para eliminar
     if (!item.basico) {
       const btnBorrar = document.createElement("button");
       btnBorrar.type = "button";
@@ -129,7 +173,7 @@ function renderizarConfiguracion(config) {
     listaDominios.appendChild(label);
   });
 
-  // 2. Renderizar checklist de correcciones en pareja (columnas de 5)
+  // 2. Renderizar checklist de correcciones en pareja
   const listaCorrecciones = document.getElementById("listaCorrecciones");
   listaCorrecciones.innerHTML = "";
 
@@ -161,7 +205,6 @@ function renderizarConfiguracion(config) {
     label.appendChild(checkbox);
     label.appendChild(contenido);
 
-    // Solo las correcciones NO básicas muestran botón '×' para eliminar
     if (!item.basico) {
       const btnBorrar = document.createElement("button");
       btnBorrar.type = "button";
@@ -217,21 +260,25 @@ async function eliminarCorreccion(typo) {
 document.getElementById("formNuevoDominio").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = document.getElementById("inputNuevoDominio");
-  const dominioValido = validarFormatoDominio(input.value, false);
+  const analisis = diagnosticarDominio(input.value, false);
 
-  if (!dominioValido) {
+  if (!analisis.valido) {
     input.classList.add("is-invalid");
-    actualizarEstado("Formato inválido. Escribe solo el dominio sin '@' ni espacios (ej. empresa.com.co).", "alerta");
+    mostrarErrorInline("errorNuevoDominio", analisis.error);
+    actualizarEstado(analisis.error, "alerta");
+    input.focus();
     return;
   }
+
   input.classList.remove("is-invalid");
+  mostrarErrorInline("errorNuevoDominio", "");
 
   try {
     actualizarEstado("Guardando dominio...", "info", true);
     const res = await fetch("/api/dominios", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dominio: dominioValido }),
+      body: JSON.stringify({ dominio: analisis.valor }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(extraerMensajeError(data, "No se pudo agregar el dominio."));
@@ -244,6 +291,7 @@ document.getElementById("formNuevoDominio").addEventListener("submit", async (e)
     actualizarEstado(data.mensaje, "exito");
   } catch (error) {
     input.classList.add("is-invalid");
+    mostrarErrorInline("errorNuevoDominio", error.message);
     actualizarEstado(error.message, "error");
   }
 });
@@ -256,26 +304,34 @@ document.getElementById("formNuevaCorreccion").addEventListener("submit", async 
 
   inputTypo.classList.remove("is-invalid");
   inputCorrecto.classList.remove("is-invalid");
+  mostrarErrorInline("errorNuevaCorreccion", "");
 
-  const typoValido = validarFormatoDominio(inputTypo.value, true);
-  const correctoValido = validarFormatoDominio(inputCorrecto.value, false);
-
-  if (!typoValido) {
+  const analisisTypo = diagnosticarDominio(inputTypo.value, true);
+  if (!analisisTypo.valido) {
     inputTypo.classList.add("is-invalid");
-    actualizarEstado("El dominio mal escrito no tiene un formato válido (ej. gamil.com).", "alerta");
+    const msg = `Campo "Mal": ${analisisTypo.error}`;
+    mostrarErrorInline("errorNuevaCorreccion", msg);
+    actualizarEstado(msg, "alerta");
+    inputTypo.focus();
     return;
   }
 
-  if (!correctoValido) {
+  const analisisCorrecto = diagnosticarDominio(inputCorrecto.value, false);
+  if (!analisisCorrecto.valido) {
     inputCorrecto.classList.add("is-invalid");
-    actualizarEstado("El dominio correcto no tiene un formato válido (ej. gmail.com).", "alerta");
+    const msg = `Campo "Bien": ${analisisCorrecto.error}`;
+    mostrarErrorInline("errorNuevaCorreccion", msg);
+    actualizarEstado(msg, "alerta");
+    inputCorrecto.focus();
     return;
   }
 
-  if (typoValido === correctoValido) {
+  if (analisisTypo.valor === analisisCorrecto.valor) {
     inputTypo.classList.add("is-invalid");
     inputCorrecto.classList.add("is-invalid");
-    actualizarEstado("El dominio mal escrito y el dominio correcto no pueden ser iguales.", "alerta");
+    const msg = "El dominio mal escrito y el dominio correcto no pueden ser iguales.";
+    mostrarErrorInline("errorNuevaCorreccion", msg);
+    actualizarEstado(msg, "alerta");
     return;
   }
 
@@ -285,8 +341,8 @@ document.getElementById("formNuevaCorreccion").addEventListener("submit", async 
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        typo: typoValido,
-        dominio_correcto: correctoValido,
+        typo: analisisTypo.valor,
+        dominio_correcto: analisisCorrecto.valor,
       }),
     });
     const data = await res.json();
@@ -295,11 +351,12 @@ document.getElementById("formNuevaCorreccion").addEventListener("submit", async 
     inputTypo.value = "";
     inputCorrecto.value = "";
     if (data.typo_agregado) {
-      correccionesChuleadas.set(data.typo_agregado, correctoValido);
+      correccionesChuleadas.set(data.typo_agregado, analisisCorrecto.valor);
     }
     renderizarConfiguracion(data.config);
     actualizarEstado(data.mensaje, "exito");
   } catch (error) {
+    mostrarErrorInline("errorNuevaCorreccion", error.message);
     actualizarEstado(error.message, "error");
   }
 });
