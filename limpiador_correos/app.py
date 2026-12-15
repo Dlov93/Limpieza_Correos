@@ -1,7 +1,6 @@
-
 import base64
-import re
 import json
+import re
 from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -45,8 +44,6 @@ class NuevaCorreccionRequest(BaseModel):
     dominio_correcto: str
 
 
-
-
 def limpiar_y_validar_dominio(valor: str, es_typo: bool = False) -> str:
     if not valor or not isinstance(valor, str):
         raise ValueError("El campo no puede estar vacío.")
@@ -81,6 +78,7 @@ def obtener_config():
     except ErrorValidacionExcel as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+
 @app.post("/api/dominios")
 def agregar_dominio(item: NuevoDominioRequest):
     try:
@@ -90,6 +88,7 @@ def agregar_dominio(item: NuevoDominioRequest):
 
     config = cargar_configuracion(RUTA_JSON)
     lista_actual = config.get("dominios", [])
+    lista_correcciones = config.get("correcciones", [])
 
     if len(lista_actual) >= LIMITE_DOMINIOS:
         raise HTTPException(status_code=400, detail="Se alcanzó el límite máximo de dominios en el catálogo.")
@@ -97,10 +96,11 @@ def agregar_dominio(item: NuevoDominioRequest):
     if any(d["dominio"] == dominio for d in lista_actual):
         raise HTTPException(status_code=400, detail=f"El dominio '{dominio}' ya existe en la lista.")
 
-    if dominio in config.get("correcciones", {}):
+    regla_existente = next((c for c in lista_correcciones if c["typo"] == dominio), None)
+    if regla_existente:
         raise HTTPException(
             status_code=400,
-            detail=f"'{dominio}' está registrado como error tipográfico hacia '{config['correcciones'][dominio]}'."
+            detail=f"'{dominio}' está registrado como error tipográfico hacia '{regla_existente['correcto']}'."
         )
 
     # Se guarda como NO básico (desmarcado por defecto para otros usuarios)
@@ -115,51 +115,6 @@ def agregar_dominio(item: NuevoDominioRequest):
         "config": config,
     }
 
-
-
-@app.post("/api/correcciones")
-def agregar_correccion(item: NuevaCorreccionRequest):
-    try:
-        typo = limpiar_y_validar_dominio(item.typo, es_typo=True)
-        correcto = limpiar_y_validar_dominio(item.dominio_correcto, es_typo=False)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    if typo == correcto:
-        raise HTTPException(status_code=400, detail="El dominio mal escrito y el correcto no pueden ser iguales.")
-
-    config = cargar_configuracion(RUTA_JSON)
-
-    if len(config["correcciones"]) >= LIMITE_CORRECCIONES:
-        raise HTTPException(status_code=400, detail="Se alcanzó el límite máximo de reglas de corrección.")
-
-    if typo in config["dominios_validos"]:
-        raise HTTPException(
-            status_code=400,
-            detail=f"No se puede redirigir '{typo}' porque ya es un dominio autorizado."
-        )
-
-    config["correcciones"][typo] = correcto
-    guardar_configuracion(RUTA_JSON, config)
-
-    return {"mensaje": f"Regla '{typo} -> {correcto}' guardada.", "config": config}
-
-
-@app.post("/api/columnas")
-async def leer_columnas(archivo: UploadFile = File(...)):
-    if not archivo.filename.lower().endswith((".xlsx", ".xls")):
-        raise HTTPException(
-            status_code=400,
-            detail="Formato incorrecto: solo se permiten archivos Excel (.xlsx o .xls)."
-        )
-    contenido = await archivo.read()
-    try:
-        columnas = obtener_columnas_excel(contenido)
-        return {"columnas": columnas}
-    except ErrorValidacionExcel as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception:
-        raise HTTPException(status_code=500, detail="Ocurrió un error inesperado al leer el archivo.")
 
 @app.delete("/api/dominios/{dominio}")
 def eliminar_dominio(dominio: str):
@@ -179,11 +134,91 @@ def eliminar_dominio(dominio: str):
     return {"mensaje": f"Dominio '{dom_limpio}' eliminado.", "config": config}
 
 
+@app.post("/api/correcciones")
+def agregar_correccion(item: NuevaCorreccionRequest):
+    try:
+        typo = limpiar_y_validar_dominio(item.typo, es_typo=True)
+        correcto = limpiar_y_validar_dominio(item.dominio_correcto, es_typo=False)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    if typo == correcto:
+        raise HTTPException(status_code=400, detail="El dominio mal escrito y el correcto no pueden ser iguales.")
+
+    config = cargar_configuracion(RUTA_JSON)
+    lista_dominios = config.get("dominios", [])
+    lista_correcciones = config.get("correcciones", [])
+
+    if len(lista_correcciones) >= LIMITE_CORRECCIONES:
+        raise HTTPException(status_code=400, detail="Se alcanzó el límite máximo de reglas de corrección.")
+
+    if any(d["dominio"] == typo for d in lista_dominios):
+        raise HTTPException(
+            status_code=400,
+            detail=f"No se puede redirigir '{typo}' porque ya está registrado como dominio autorizado."
+        )
+
+    if any(c["typo"] == typo for c in lista_correcciones):
+        raise HTTPException(status_code=400, detail=f"La regla para '{typo}' ya existe en el listado.")
+
+    # Se guarda como NO básico (desmarcado por defecto para otros usuarios)
+    lista_correcciones.append({
+        "typo": typo,
+        "correcto": correcto,
+        "basico": False,
+    })
+    lista_correcciones.sort(key=lambda x: (not x["basico"], x["typo"]))
+    config["correcciones"] = lista_correcciones
+
+    guardar_configuracion(RUTA_JSON, config)
+    return {
+        "mensaje": f"Regla '{typo} -> {correcto}' agregada y activada para tu sesión.",
+        "typo_agregado": typo,
+        "config": config,
+    }
+
+
+@app.delete("/api/correcciones/{typo}")
+def eliminar_correccion(typo: str):
+    typo_limpio = typo.strip().lower()
+    config = cargar_configuracion(RUTA_JSON)
+    lista_correcciones = config.get("correcciones", [])
+
+    encontrada = next((c for c in lista_correcciones if c["typo"] == typo_limpio), None)
+    if not encontrada:
+        raise HTTPException(status_code=404, detail="Regla de corrección no encontrada.")
+
+    if encontrada.get("basico"):
+        raise HTTPException(status_code=403, detail="Las reglas básicas del sistema no se pueden eliminar.")
+
+    config["correcciones"] = [c for c in lista_correcciones if c["typo"] != typo_limpio]
+    guardar_configuracion(RUTA_JSON, config)
+    return {"mensaje": f"Regla '{typo_limpio}' eliminada.", "config": config}
+
+
+@app.post("/api/columnas")
+async def leer_columnas(archivo: UploadFile = File(...)):
+    if not archivo.filename.lower().endswith((".xlsx", ".xls")):
+        raise HTTPException(
+            status_code=400,
+            detail="Formato incorrecto: solo se permiten archivos Excel (.xlsx o .xls)."
+        )
+    contenido = await archivo.read()
+    try:
+        columnas = obtener_columnas_excel(contenido)
+        return {"columnas": columnas}
+    except ErrorValidacionExcel as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Ocurrió un error inesperado al leer el archivo.")
+
+
 @app.post("/api/procesar")
 async def procesar_archivo(
     archivo: UploadFile = File(...),
     columna_correo: str = Form(""),
     dominios_seleccionados: str = Form("[]"),
+    correcciones_seleccionadas: str = Form("{}"),
 ):
     if not archivo.filename.lower().endswith((".xlsx", ".xls")):
         raise HTTPException(
@@ -193,10 +228,11 @@ async def procesar_archivo(
 
     try:
         lista_dominios = json.loads(dominios_seleccionados)
-        if not isinstance(lista_dominios, list):
+        mapa_correcciones = json.loads(correcciones_seleccionadas)
+        if not isinstance(lista_dominios, list) or not isinstance(mapa_correcciones, dict):
             raise ValueError()
     except Exception:
-        raise HTTPException(status_code=400, detail="Lista de dominios seleccionados inválida.")
+        raise HTTPException(status_code=400, detail="Configuración de reglas seleccionada inválida.")
 
     if not lista_dominios:
         raise HTTPException(status_code=400, detail="Marca al menos un dominio en la sección de Personalización.")
@@ -204,7 +240,11 @@ async def procesar_archivo(
     contenido = await archivo.read()
     try:
         buf_validos, buf_invalidos, resumen = procesar_excel(
-            contenido, columna_correo, RUTA_JSON, dominios_activos=lista_dominios
+            contenido,
+            columna_correo,
+            RUTA_JSON,
+            dominios_activos=lista_dominios,
+            correcciones_activas=mapa_correcciones,
         )
     except ErrorValidacionExcel as e:
         raise HTTPException(status_code=400, detail=str(e))

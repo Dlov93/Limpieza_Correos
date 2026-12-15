@@ -327,6 +327,15 @@ body {
   padding: 0.22rem 0.55rem;
   font-size: 0.76rem;
   white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  opacity: 0.72;
+  transition: all 0.15s ease;
+}
+.capsula-pareja:has(input:checked) {
+  background-color: #fafafa;
+  border-color: var(--purple-border);
+  opacity: 1;
 }
 
 .capsula-typo {

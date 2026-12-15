@@ -21,12 +21,22 @@ def cargar_configuracion(ruta_json: Path) -> dict:
     with open(ruta_json, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    # Compatibilidad si el JSON aún tiene el formato viejo de lista simple
+    # 1. Compatibilidad si dominios aún está en formato lista vieja (dominios_validos)
     if "dominios" not in data and "dominios_validos" in data:
-        basicos_defecto = {"gmail.com", "hotmail.com", "outlook.com", "yahoo.com", "icloud.com", "live.com"}
+        basicos_defecto = {
+            "gmail.com", "hotmail.com", "hotmail.es", "outlook.com",
+            "outlook.es", "yahoo.com", "yahoo.es", "icloud.com", "live.com"
+        }
         data["dominios"] = [
             {"dominio": d, "basico": d in basicos_defecto}
             for d in data["dominios_validos"]
+        ]
+
+    # 2. Compatibilidad si correcciones aún está en formato diccionario viejo
+    if isinstance(data.get("correcciones"), dict):
+        data["correcciones"] = [
+            {"typo": k, "correcto": v, "basico": True}
+            for k, v in data["correcciones"].items()
         ]
     return data
 

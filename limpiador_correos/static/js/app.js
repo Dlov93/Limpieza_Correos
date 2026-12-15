@@ -1,8 +1,9 @@
 let archivoValidosBase64 = null;
 let archivoInvalidosBase64 = null;
 
-// Conjunto de dominios marcados en la sesión actual
+// Conjuntos de reglas marcadas en la sesión actual
 let dominiosChuleados = new Set();
+let correccionesChuleadas = new Map(); // Guarda typo -> correcto
 let configuracionInicialCargada = false;
 
 // Expresiones regulares para validar dominios y evitar basura
@@ -73,15 +74,20 @@ function renderizarConfiguracion(config) {
   listaDominios.innerHTML = "";
 
   const itemsDominios = config.dominios || [];
+  const itemsCorrecciones = config.correcciones || [];
 
-  // La primera vez que carga la página, marcar solo los dominios básicos
+  // La primera vez que carga la página, marcar solo los dominios y correcciones básicas
   if (!configuracionInicialCargada) {
     itemsDominios.forEach((item) => {
       if (item.basico) dominiosChuleados.add(item.dominio);
     });
+    itemsCorrecciones.forEach((item) => {
+      if (item.basico) correccionesChuleadas.set(item.typo, item.correcto);
+    });
     configuracionInicialCargada = true;
   }
 
+  // 1. Renderizar checklist de dominios
   itemsDominios.forEach((item) => {
     const label = document.createElement("label");
     label.className = "check-dominio-label";
@@ -123,18 +129,53 @@ function renderizarConfiguracion(config) {
     listaDominios.appendChild(label);
   });
 
-  // Cápsulas en pareja para correcciones frecuentes (columnas de 5)
+  // 2. Renderizar checklist de correcciones en pareja (columnas de 5)
   const listaCorrecciones = document.getElementById("listaCorrecciones");
   listaCorrecciones.innerHTML = "";
-  Object.entries(config.correcciones || {}).forEach(([typo, correcto]) => {
-    const capsula = document.createElement("div");
-    capsula.className = "capsula-pareja";
-    capsula.innerHTML = `
-      <span class="capsula-typo">${typo}</span>
+
+  itemsCorrecciones.forEach((item) => {
+    const label = document.createElement("label");
+    label.className = "capsula-pareja";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "check-dominio-input";
+    checkbox.checked = correccionesChuleadas.has(item.typo);
+
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) {
+        correccionesChuleadas.set(item.typo, item.correcto);
+      } else {
+        correccionesChuleadas.delete(item.typo);
+      }
+    });
+
+    const contenido = document.createElement("span");
+    contenido.className = "d-inline-flex align-items-center gap-1";
+    contenido.innerHTML = `
+      <span class="capsula-typo">${item.typo}</span>
       <span class="capsula-flecha">→</span>
-      <span class="capsula-correcto">${correcto}</span>
+      <span class="capsula-correcto">${item.correcto}</span>
     `;
-    listaCorrecciones.appendChild(capsula);
+
+    label.appendChild(checkbox);
+    label.appendChild(contenido);
+
+    // Solo las correcciones NO básicas muestran botón '×' para eliminar
+    if (!item.basico) {
+      const btnBorrar = document.createElement("button");
+      btnBorrar.type = "button";
+      btnBorrar.className = "btn-eliminar-capsula";
+      btnBorrar.title = "Eliminar regla personalizada";
+      btnBorrar.textContent = "×";
+      btnBorrar.addEventListener("click", (e) => {
+        e.preventDefault();
+        eliminarCorreccion(item.typo);
+      });
+      label.appendChild(btnBorrar);
+    }
+
+    listaCorrecciones.appendChild(label);
   });
 }
 
@@ -148,6 +189,23 @@ async function eliminarDominio(dominio) {
     if (!res.ok) throw new Error(extraerMensajeError(data, "No se pudo eliminar el dominio."));
 
     dominiosChuleados.delete(dominio);
+    renderizarConfiguracion(data.config);
+    actualizarEstado(data.mensaje, "exito");
+  } catch (error) {
+    actualizarEstado(error.message, "error");
+  }
+}
+
+async function eliminarCorreccion(typo) {
+  try {
+    actualizarEstado(`Eliminando regla '${typo}'...`, "info", true);
+    const res = await fetch(`/api/correcciones/${encodeURIComponent(typo)}`, {
+      method: "DELETE",
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(extraerMensajeError(data, "No se pudo eliminar la regla."));
+
+    correccionesChuleadas.delete(typo);
     renderizarConfiguracion(data.config);
     actualizarEstado(data.mensaje, "exito");
   } catch (error) {
@@ -236,6 +294,9 @@ document.getElementById("formNuevaCorreccion").addEventListener("submit", async 
 
     inputTypo.value = "";
     inputCorrecto.value = "";
+    if (data.typo_agregado) {
+      correccionesChuleadas.set(data.typo_agregado, correctoValido);
+    }
     renderizarConfiguracion(data.config);
     actualizarEstado(data.mensaje, "exito");
   } catch (error) {
@@ -340,6 +401,7 @@ document.getElementById("formProcesar").addEventListener("submit", async (e) => 
     formData.append("archivo", inputArchivo.files[0]);
     formData.append("columna_correo", selectColumna.value);
     formData.append("dominios_seleccionados", JSON.stringify(Array.from(dominiosChuleados)));
+    formData.append("correcciones_seleccionadas", JSON.stringify(Object.fromEntries(correccionesChuleadas)));
 
     const res = await fetch("/api/procesar", {
       method: "POST",

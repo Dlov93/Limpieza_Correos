@@ -1,42 +1,166 @@
 {
   "dominios": [
-    { "dominio": "gmail.com", "basico": true },
-    { "dominio": "hotmail.com", "basico": true },
-    { "dominio": "hotmail.es", "basico": true },
-    { "dominio": "icloud.com", "basico": true },
-    { "dominio": "live.com", "basico": true },
-    { "dominio": "outlook.com", "basico": true },
-    { "dominio": "outlook.es", "basico": true },
-    { "dominio": "yahoo.com", "basico": true },
-    { "dominio": "yahoo.es", "basico": true },
-    { "dominio": "bomberosbogota.gov.co", "basico": false },
-    { "dominio": "correounivalle.edu.co", "basico": false },
-    { "dominio": "defensacivil.gov.co", "basico": false },
-    { "dominio": "minagricultura.gov.co", "basico": false },
-    { "dominio": "mintransporte.gov.co", "basico": false },
-    { "dominio": "misena.edu.co", "basico": false },
-    { "dominio": "unad.edu.co", "basico": false },
-    { "dominio": "unadvirtual.edu.co", "basico": false },
-    { "dominio": "uniquindio.edu.co", "basico": false },
-    { "dominio": "utch.edu.co", "basico": false },
-    { "dominio": "utp.edu.co", "basico": false }
+    {
+      "dominio": "gmail.com",
+      "basico": true
+    },
+    {
+      "dominio": "hotmail.com",
+      "basico": true
+    },
+    {
+      "dominio": "hotmail.es",
+      "basico": true
+    },
+    {
+      "dominio": "icloud.com",
+      "basico": true
+    },
+    {
+      "dominio": "live.com",
+      "basico": true
+    },
+    {
+      "dominio": "outlook.com",
+      "basico": true
+    },
+    {
+      "dominio": "outlook.es",
+      "basico": true
+    },
+    {
+      "dominio": "yahoo.com",
+      "basico": true
+    },
+    {
+      "dominio": "yahoo.es",
+      "basico": true
+    },
+    {
+      "dominio": "bomberosbogota.gov.co",
+      "basico": false
+    },
+    {
+      "dominio": "correounivalle.edu.co",
+      "basico": false
+    },
+    {
+      "dominio": "defensacivil.gov.co",
+      "basico": false
+    },
+    {
+      "dominio": "minagricultura.gov.co",
+      "basico": false
+    },
+    {
+      "dominio": "mintransporte.gov.co",
+      "basico": false
+    },
+    {
+      "dominio": "misena.edu.co",
+      "basico": false
+    },
+    {
+      "dominio": "unad.edu.co",
+      "basico": false
+    },
+    {
+      "dominio": "unadvirtual.edu.co",
+      "basico": false
+    },
+    {
+      "dominio": "uniquindio.edu.co",
+      "basico": false
+    },
+    {
+      "dominio": "utch.edu.co",
+      "basico": false
+    },
+    {
+      "dominio": "utp.edu.co",
+      "basico": false
+    }
   ],
   "correcciones": [
-    { "typo": "gamil.com", "correcto": "gmail.com", "basico": true },
-    { "typo": "gmial.com", "correcto": "gmail.com", "basico": true },
-    { "typo": "gmal.com", "correcto": "gmail.com", "basico": true },
-    { "typo": "gmai.com", "correcto": "gmail.com", "basico": true },
-    { "typo": "gmail.co", "correcto": "gmail.com", "basico": true },
-    { "typo": "gmail.con", "correcto": "gmail.com", "basico": true },
-    { "typo": "gmail.es", "correcto": "gmail.com", "basico": true },
-    { "typo": "hotmal.com", "correcto": "hotmail.com", "basico": true },
-    { "typo": "hotmial.com", "correcto": "hotmail.com", "basico": true },
-    { "typo": "hotmail.co", "correcto": "hotmail.com", "basico": true },
-    { "typo": "hotmail.con", "correcto": "hotmail.com", "basico": true },
-    { "typo": "outlok.com", "correcto": "outlook.com", "basico": true },
-    { "typo": "outllok.com", "correcto": "outlook.com", "basico": true },
-    { "typo": "outlook.con", "correcto": "outlook.com", "basico": true },
-    { "typo": "yaho.com", "correcto": "yahoo.com", "basico": true },
-    { "typo": "yahoo.con", "correcto": "yahoo.com", "basico": true }
+    {
+      "typo": "gamil.com",
+      "correcto": "gmail.com",
+      "basico": true
+    },
+    {
+      "typo": "gmai.com",
+      "correcto": "gmail.com",
+      "basico": true
+    },
+    {
+      "typo": "gmail.co",
+      "correcto": "gmail.com",
+      "basico": true
+    },
+    {
+      "typo": "gmail.con",
+      "correcto": "gmail.com",
+      "basico": true
+    },
+    {
+      "typo": "gmail.es",
+      "correcto": "gmail.com",
+      "basico": true
+    },
+    {
+      "typo": "gmal.com",
+      "correcto": "gmail.com",
+      "basico": true
+    },
+    {
+      "typo": "gmial.com",
+      "correcto": "gmail.com",
+      "basico": true
+    },
+    {
+      "typo": "hotmail.co",
+      "correcto": "hotmail.com",
+      "basico": true
+    },
+    {
+      "typo": "hotmail.con",
+      "correcto": "hotmail.com",
+      "basico": true
+    },
+    {
+      "typo": "hotmal.com",
+      "correcto": "hotmail.com",
+      "basico": true
+    },
+    {
+      "typo": "hotmial.com",
+      "correcto": "hotmail.com",
+      "basico": true
+    },
+    {
+      "typo": "outllok.com",
+      "correcto": "outlook.com",
+      "basico": true
+    },
+    {
+      "typo": "outlok.com",
+      "correcto": "outlook.com",
+      "basico": true
+    },
+    {
+      "typo": "outlook.con",
+      "correcto": "outlook.com",
+      "basico": true
+    },
+    {
+      "typo": "yaho.com",
+      "correcto": "yahoo.com",
+      "basico": true
+    },
+    {
+      "typo": "yahoo.con",
+      "correcto": "yahoo.com",
+      "basico": true
+    }
   ]
 }
