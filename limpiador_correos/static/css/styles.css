@@ -37,6 +37,8 @@ body {
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 /* --- BARRA SUPERIOR DE APLICACIÓN --- */
@@ -159,6 +161,8 @@ body {
   border-radius: 12px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
   overflow: hidden;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .panel-header {
@@ -168,6 +172,8 @@ body {
   align-items: center;
   justify-content: space-between;
   background-color: #fafafa;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .panel-title {
@@ -192,6 +198,8 @@ body {
 
 .panel-body {
   padding: 1.25rem;
+  max-width: 100%;
+  min-width: 0;
 }
 
 /* --- CONTROLES DE FORMULARIO --- */

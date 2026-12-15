@@ -8,7 +8,11 @@
   <title>Depurador y Validador de Correos</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/styles.css" />
+<<<<<<< HEAD
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=2" />
+=======
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+>>>>>>> 4aa3c7310e45b422b7247f37b4ab703beca512b4
 </head>
 
 <body>
@@ -40,6 +44,16 @@
             </span>
             <span class="version-tag">v1.0</span>
           </div>
+          <div class="d-flex align-items-center gap-2">
+            <span class="status-chip">
+              <span class="status-dot"></span>
+              Motor activo
+            </span>
+            <span class="version-tag" title="Personas que han usado la herramienta">
+              👤 <span id="contadorUsuarios">1</span>
+            </span>
+            <span class="version-tag">v1.0</span>
+          </div>
 
         </header>
       </div>
@@ -65,21 +79,124 @@
           </div>
         </section>
 
-        <!-- 1. INGRESO DE DATOS (Archivo y Columna lado a lado + Botón centrado) -->
-        <section class="panel-card">
-          <div class="panel-header">
-            <h2 class="panel-title">
-              <span class="indicador-seccion ind-verde"></span>
-              1. Ingreso de Datos
-            </h2>
-            <span class="version-tag">Archivo fuente</span>
+        <!-- CONTENIDO PRINCIPAL -->
+        <div class="row g-3 g-md-4 align-items-start">
+
+          <!-- COLUMNA IZQUIERDA: INGRESO + RESULTADOS -->
+          <div class="col-12 col-lg-6 d-flex flex-column gap-3 gap-md-4">
+
+            <!-- 1. INGRESO DE DATOS -->
+            <section class="panel-card">
+              <div class="panel-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h2 class="panel-title mb-0">
+                  <span class="indicador-seccion ind-verde"></span>
+                  1. Ingreso de Datos
+                </h2>
+                <a href="/api/ejemplo-excel" class="btn btn-outline-secondary btn-sm py-1 px-2"
+                  style="font-size: 0.78rem;">
+                  ↓ Descargar Excel de prueba
+                </a>
+              </div>
+              <div class="panel-body">
+                <form id="formProcesar" novalidate>
+                  <div class="mb-3">
+                    <label for="inputExcel" class="form-label">Archivo Excel (.xlsx o .xls)</label>
+                    <input type="file" class="form-control" id="inputExcel" accept=".xlsx,.xls" required />
+                  </div>
+
+                  <div class="mb-4">
+                    <label for="selectColumna" class="form-label">Columna de correos electrónicos</label>
+                    <select class="form-select" id="selectColumna" disabled required>
+                      <option value="">Selecciona primero un archivo...</option>
+                    </select>
+                  </div>
+
+                  <button type="submit" class="btn btn-accion-verde w-100" id="btnProcesar">
+                    Limpiar y Validar Archivo
+                  </button>
+                </form>
+              </div>
+            </section>
+
+            <!-- 2. RESULTADOS -->
+            <section id="seccionResultados" class="panel-card d-none">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  <span class="indicador-seccion ind-morado"></span>
+                  2. Resultados y Exportación
+                </h2>
+                <span class="status-chip">Procesado</span>
+              </div>
+              <div class="panel-body">
+                <div class="row g-2 text-center mb-3">
+                  <div class="col-6 col-sm-3">
+                    <div class="kpi-box kpi-total">
+                      <div class="kpi-label">Total filas</div>
+                      <div class="kpi-value" id="statTotal">0</div>
+                    </div>
+                  </div>
+                  <div class="col-6 col-sm-3">
+                    <div class="kpi-box kpi-validos">
+                      <div class="kpi-label">Válidos</div>
+                      <div class="kpi-value" id="statValidos">0</div>
+                    </div>
+                  </div>
+                  <div class="col-6 col-sm-3">
+                    <div class="kpi-box kpi-invalidos">
+                      <div class="kpi-label">Inválidos</div>
+                      <div class="kpi-value" id="statInvalidos">0</div>
+                    </div>
+                  </div>
+                  <div class="col-6 col-sm-3">
+                    <div class="kpi-box kpi-corregidos">
+                      <div class="kpi-label">Corregidos</div>
+                      <div class="kpi-value" id="statCorregidos">0</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="row g-2">
+                  <div class="col-12 col-sm-6 d-grid">
+                    <button type="button" class="btn btn-accion-morado" id="btnDescargarValidos">
+                      Descargar Excel Válidos
+                    </button>
+                  </div>
+                  <div class="col-12 col-sm-6 d-grid">
+                    <button type="button" class="btn btn-accion-secundario" id="btnDescargarInvalidos">
+                      Descargar Excel Inválidos
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
           </div>
-          <div class="panel-body">
-            <form id="formProcesar" novalidate>
-              <div class="row g-3 mb-4">
-                <div class="col-12 col-md-6">
-                  <label for="inputExcel" class="form-label">Archivo Excel (.xlsx o .xls)</label>
-                  <input type="file" class="form-control" id="inputExcel" accept=".xlsx,.xls" required />
+
+          <!-- COLUMNA DERECHA: PERSONALIZACIÓN -->
+          <div class="col-12 col-lg-6">
+            <section class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title">
+                  <span class="indicador-seccion ind-amarillo"></span>
+                  3. Personalización de Reglas
+                </h2>
+                <span class="version-tag">JSON local</span>
+              </div>
+              <div class="panel-body">
+
+                <!-- Dominios autorizados -->
+                <div class="mb-4">
+                  <div class="subtitulo-bloque">Dominios autorizados</div>
+                  <form id="formNuevoDominio" class="mb-2" novalidate>
+                    <div class="input-group">
+                      <input type="text" class="form-control form-control-sm" id="inputNuevoDominio"
+                        placeholder="ej. empresa.com.co" />
+                      <button class="btn btn-accion-morado btn-sm px-3" type="submit">Agregar</button>
+                    </div>
+                    <div id="errorNuevoDominio" class="text-danger small fw-semibold d-none"></div>
+                  </form>
+
+                  <div id="listaDominios" class="columnas-5"></div>
                 </div>
 
                 <div class="col-12 col-md-6">
@@ -90,6 +207,13 @@
                 </div>
               </div>
 
+<<<<<<< HEAD
+                <!-- Correcciones frecuentes -->
+                <div>
+                  <div class="subtitulo-bloque">Corrección de dominios frecuentes</div>
+                  <form id="formNuevaCorreccion" class="row g-2 align-items-end mb-2" novalidate>
+                    <div class="col-12 col-sm-5">
+=======
               <div class="d-flex justify-content-center">
                 <button type="submit" class="btn btn-accion-verde px-5" id="btnProcesar">
                   Limpiar y Validar Archivo
@@ -184,13 +308,18 @@
                 <div class="col-12 col-lg-10">
                   <div class="row g-3 align-items-end">
                     <div class="col-12 col-md-5">
+>>>>>>> 4aa3c7310e45b422b7247f37b4ab703beca512b4
                       <label for="inputTypo" class="form-label small fw-semibold text-danger mb-1">
                         Dominio mal escrito
                       </label>
                       <input type="text" class="form-control form-control-sm" id="inputTypo"
                         placeholder="ej. gamil.com" />
                     </div>
+<<<<<<< HEAD
+                    <div class="col-12 col-sm-5">
+=======
                     <div class="col-12 col-md-5">
+>>>>>>> 4aa3c7310e45b422b7247f37b4ab703beca512b4
                       <label for="inputCorrecto" class="form-label small fw-semibold text-success mb-1">
                         Dominio correcto
                       </label>
@@ -200,8 +329,17 @@
                     <div class="col-12 col-md-2 d-grid">
                       <button class="btn btn-accion-morado btn-sm" type="submit">Agregar</button>
                     </div>
+<<<<<<< HEAD
+                    <div class="col-12">
+                      <div id="errorNuevaCorreccion" class="text-danger small fw-semibold d-none"></div>
+                    </div>
+                  </form>
+
+                  <div id="listaCorrecciones" class="columnas-5"></div>
+=======
                   </div>
                   <div id="errorNuevaCorreccion" class="text-danger small fw-semibold d-none"></div>
+>>>>>>> 4aa3c7310e45b422b7247f37b4ab703beca512b4
                 </div>
               </form>
 
@@ -213,6 +351,9 @@
 
       </div>
     </div>
+    <footer class="text-center text-muted small mt-2">
+      Desarrollado por <strong>jspy.Dlov</strong> · Depurador y Validador de Correos
+    </footer>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
