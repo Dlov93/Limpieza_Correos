@@ -260,7 +260,11 @@ document.getElementById("btnDescargarInvalidos").addEventListener("click", () =>
 });
 
 // Inicializar datos al abrir la página
-document.addEventListener("DOMContentLoaded", cargarConfiguracion);
+// Inicializar datos al abrir la página
+document.addEventListener("DOMContentLoaded", () => {
+  cargarConfiguracion();
+  inicializarContadorUsuarios();
+});
 
 function renderizarConfiguracion(config) {
   // 1. Cápsulas individuales de dominios válidos (columnas de máximo 10)
@@ -271,6 +275,7 @@ function renderizarConfiguracion(config) {
     badge.className = "badge-dominio";
     badge.textContent = dom;
     listaDominios.appendChild(badge);
+    
   });
 
   // 2. Cápsulas en pareja para correcciones frecuentes (columnas de máximo 10)
@@ -286,4 +291,38 @@ function renderizarConfiguracion(config) {
     `;
     listaCorrecciones.appendChild(capsula);
   });
+}
+function formatearCompacto(numero) {
+  if (numero < 1000) return String(numero);
+  const miles = numero / 1000;
+  // Si es exacto (ej. 1000 -> 1k, 2000 -> 2k) quita el .0; si no, deja un decimal (ej. 1.2k)
+  const texto = miles % 1 === 0 ? miles.toFixed(0) : miles.toFixed(1).replace(/\.0$/, "");
+  return `${texto}k`;
+}
+
+async function inicializarContadorUsuarios() {
+  const elemento = document.getElementById("contadorUsuarios");
+  if (!elemento) return;
+
+  const claveVisita = "jspy_dlov_usuario_registrado_v1";
+  const yaRegistrado = localStorage.getItem(claveVisita);
+
+  try {
+    let respuesta;
+    if (!yaRegistrado) {
+      respuesta = await fetch("/api/visitas/registrar", { method: "POST" });
+      if (respuesta.ok) {
+        localStorage.setItem(claveVisita, "true");
+      }
+    } else {
+      respuesta = await fetch("/api/visitas");
+    }
+
+    if (respuesta && respuesta.ok) {
+      const data = await respuesta.json();
+      elemento.textContent = formatearCompacto(data.usuarios || 1);
+    }
+  } catch (error) {
+    console.warn("No se pudo actualizar el contador de usuarios:", error);
+  }
 }
