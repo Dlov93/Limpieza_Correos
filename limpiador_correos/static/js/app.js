@@ -521,43 +521,10 @@ document.getElementById("btnDescargarInvalidos").addEventListener("click", () =>
   descargarExcel(archivoInvalidosBase64, "Correos_Invalidos_Vacios.xlsx");
 });
 
-// Inicializar datos al abrir la página
-// Inicializar datos al abrir la página
-document.addEventListener("DOMContentLoaded", () => {
-  cargarConfiguracion();
-  inicializarContadorUsuarios();
-});
-
-function renderizarConfiguracion(config) {
-  // 1. Cápsulas individuales de dominios válidos (columnas de máximo 10)
-  const listaDominios = document.getElementById("listaDominios");
-  listaDominios.innerHTML = "";
-  config.dominios_validos.forEach((dom) => {
-    const badge = document.createElement("span");
-    badge.className = "badge-dominio";
-    badge.textContent = dom;
-    listaDominios.appendChild(badge);
-    
-  });
-
-  // 2. Cápsulas en pareja para correcciones frecuentes (columnas de máximo 10)
-  const listaCorrecciones = document.getElementById("listaCorrecciones");
-  listaCorrecciones.innerHTML = "";
-  Object.entries(config.correcciones).forEach(([typo, correcto]) => {
-    const capsula = document.createElement("div");
-    capsula.className = "capsula-pareja";
-    capsula.innerHTML = `
-      <span class="capsula-typo">${typo}</span>
-      <span class="capsula-flecha">→</span>
-      <span class="capsula-correcto">${correcto}</span>
-    `;
-    listaCorrecciones.appendChild(capsula);
-  });
-}
+// --- 8. CONTADOR DE USUARIOS ÚNICOS ---
 function formatearCompacto(numero) {
   if (numero < 1000) return String(numero);
   const miles = numero / 1000;
-  // Si es exacto (ej. 1000 -> 1k, 2000 -> 2k) quita el .0; si no, deja un decimal (ej. 1.2k)
   const texto = miles % 1 === 0 ? miles.toFixed(0) : miles.toFixed(1).replace(/\.0$/, "");
   return `${texto}k`;
 }
@@ -588,3 +555,9 @@ async function inicializarContadorUsuarios() {
     console.warn("No se pudo actualizar el contador de usuarios:", error);
   }
 }
+
+// Inicializar datos al abrir la página
+document.addEventListener("DOMContentLoaded", () => {
+  cargarConfiguracion();
+  inicializarContadorUsuarios();
+});
