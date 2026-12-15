@@ -1,90 +1,192 @@
 let archivoValidosBase64 = null;
 let archivoInvalidosBase64 = null;
 
-// --- 1. SISTEMA DE ALERTAS VISUALES ---
-function mostrarAlerta(mensaje, tipo = "danger") {
-  const iconos = {
-    danger: "❌",
-    warning: "⚠️",
-    success: "✅",
-  };
+// Conjunto de dominios marcados en la sesión actual
+let dominiosChuleados = new Set();
+let configuracionInicialCargada = false;
 
-  const contenedor = document.getElementById("contenedor-alertas");
-  const alerta = document.createElement("div");
-  alerta.className = `alert alert-${tipo} alert-dismissible fade show shadow border-0`;
-  alerta.role = "alert";
-  alerta.innerHTML = `
-    <div class="d-flex align-items-center">
-      <span class="me-2 fs-5">${iconos[tipo] || "ℹ️"}</span>
-      <div>${mensaje}</div>
-    </div>
-    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
-  `;
+// Expresiones regulares para validar dominios y evitar basura
+const REGEX_DOMINIO_FRONTEND = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,12}$/;
+const REGEX_TYPO_FRONTEND = /^[a-z0-9][a-z0-9.-]{1,80}[a-z0-9]$/;
 
-  contenedor.appendChild(alerta);
-
-  setTimeout(() => {
-    alerta.classList.remove("show");
-    setTimeout(() => alerta.remove(), 300);
-  }, 6000);
+function validarFormatoDominio(texto, esTypo = false) {
+  const limpio = texto.trim().toLowerCase();
+  if (!limpio || limpio.includes("@") || limpio.includes("/") || limpio.includes(" ") || limpio.includes("..")) {
+    return null;
+  }
+  if (esTypo) {
+    return limpio.includes(".") && REGEX_TYPO_FRONTEND.test(limpio) ? limpio : null;
+  }
+  return REGEX_DOMINIO_FRONTEND.test(limpio) ? limpio : null;
 }
 
-// --- 2. CARGAR Y RENDERIZAR DOMINIOS Y REGLAS DESDE PYTHON ---
+function extraerMensajeError(data, mensajePorDefecto) {
+  if (!data || !data.detail) return mensajePorDefecto;
+  if (Array.isArray(data.detail)) {
+    return data.detail.map((err) => `${err.loc.slice(-1)}: ${err.msg}`).join(", ");
+  }
+  return data.detail;
+}
+
+// --- 1. PANEL DE ESTADO DEL PROCESO ---
+function actualizarEstado(mensaje, tipo = "info", cargando = false) {
+  const panel = document.getElementById("panelEstado");
+  const texto = document.getElementById("mensajeEstado");
+  const spinner = document.getElementById("spinnerEstado");
+
+  panel.className = "estado-box d-flex align-items-center justify-content-between gap-2";
+
+  const clases = {
+    info: "",
+    exito: "estado-exito",
+    alerta: "estado-alerta",
+    error: "estado-error",
+  };
+
+  if (clases[tipo]) {
+    panel.classList.add(clases[tipo]);
+  }
+
+  texto.textContent = mensaje;
+
+  if (cargando) {
+    spinner.classList.remove("d-none");
+  } else {
+    spinner.classList.add("d-none");
+  }
+}
+
+// --- 2. CARGAR Y RENDERIZAR CONFIGURACIÓN (CHECKLIST DE DOMINIOS + CORRECCIONES) ---
 async function cargarConfiguracion() {
   try {
     const res = await fetch("/api/configuracion");
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Error al cargar la configuración.");
+    if (!res.ok) throw new Error(extraerMensajeError(data, "No se pudo cargar la configuración."));
     renderizarConfiguracion(data);
   } catch (error) {
-    mostrarAlerta(error.message, "danger");
+    actualizarEstado(error.message, "error");
   }
 }
 
 function renderizarConfiguracion(config) {
-  // Pintar badges de dominios válidos
   const listaDominios = document.getElementById("listaDominios");
   listaDominios.innerHTML = "";
-  config.dominios_validos.forEach((dom) => {
-    const badge = document.createElement("span");
-    badge.className = "badge bg-white text-dark border shadow-sm badge-dominio";
-    badge.textContent = dom;
-    listaDominios.appendChild(badge);
+
+  const itemsDominios = config.dominios || [];
+
+  // La primera vez que carga la página, marcar solo los dominios básicos
+  if (!configuracionInicialCargada) {
+    itemsDominios.forEach((item) => {
+      if (item.basico) dominiosChuleados.add(item.dominio);
+    });
+    configuracionInicialCargada = true;
+  }
+
+  itemsDominios.forEach((item) => {
+    const label = document.createElement("label");
+    label.className = "check-dominio-label";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "check-dominio-input";
+    checkbox.value = item.dominio;
+    checkbox.checked = dominiosChuleados.has(item.dominio);
+
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) {
+        dominiosChuleados.add(item.dominio);
+      } else {
+        dominiosChuleados.delete(item.dominio);
+      }
+    });
+
+    const texto = document.createElement("span");
+    texto.textContent = item.dominio;
+
+    label.appendChild(checkbox);
+    label.appendChild(texto);
+
+    // Solo los dominios NO básicos muestran botón '×' para eliminar
+    if (!item.basico) {
+      const btnBorrar = document.createElement("button");
+      btnBorrar.type = "button";
+      btnBorrar.className = "btn-eliminar-capsula";
+      btnBorrar.title = "Eliminar dominio personalizado";
+      btnBorrar.textContent = "×";
+      btnBorrar.addEventListener("click", (e) => {
+        e.preventDefault();
+        eliminarDominio(item.dominio);
+      });
+      label.appendChild(btnBorrar);
+    }
+
+    listaDominios.appendChild(label);
   });
 
-  // Pintar tabla de correcciones frecuentes
-  const tablaCorrecciones = document.getElementById("tablaCorrecciones");
-  tablaCorrecciones.innerHTML = "";
-  Object.entries(config.correcciones).forEach(([typo, correcto]) => {
-    const fila = document.createElement("tr");
-    fila.innerHTML = `
-      <td class="text-danger">${typo}</td>
-      <td class="text-success fw-semibold">${correcto}</td>
+  // Cápsulas en pareja para correcciones frecuentes (columnas de 5)
+  const listaCorrecciones = document.getElementById("listaCorrecciones");
+  listaCorrecciones.innerHTML = "";
+  Object.entries(config.correcciones || {}).forEach(([typo, correcto]) => {
+    const capsula = document.createElement("div");
+    capsula.className = "capsula-pareja";
+    capsula.innerHTML = `
+      <span class="capsula-typo">${typo}</span>
+      <span class="capsula-flecha">→</span>
+      <span class="capsula-correcto">${correcto}</span>
     `;
-    tablaCorrecciones.appendChild(fila);
+    listaCorrecciones.appendChild(capsula);
   });
+}
+
+async function eliminarDominio(dominio) {
+  try {
+    actualizarEstado(`Eliminando '${dominio}'...`, "info", true);
+    const res = await fetch(`/api/dominios/${encodeURIComponent(dominio)}`, {
+      method: "DELETE",
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(extraerMensajeError(data, "No se pudo eliminar el dominio."));
+
+    dominiosChuleados.delete(dominio);
+    renderizarConfiguracion(data.config);
+    actualizarEstado(data.mensaje, "exito");
+  } catch (error) {
+    actualizarEstado(error.message, "error");
+  }
 }
 
 // --- 3. AGREGAR NUEVO DOMINIO VÁLIDO ---
 document.getElementById("formNuevoDominio").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = document.getElementById("inputNuevoDominio");
-  const dominio = input.value.trim();
+  const dominioValido = validarFormatoDominio(input.value, false);
+
+  if (!dominioValido) {
+    input.classList.add("is-invalid");
+    actualizarEstado("Formato inválido. Escribe solo el dominio sin '@' ni espacios (ej. empresa.com.co).", "alerta");
+    return;
+  }
+  input.classList.remove("is-invalid");
 
   try {
+    actualizarEstado("Guardando dominio...", "info", true);
     const res = await fetch("/api/dominios", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dominio }),
+      body: JSON.stringify({ dominio: dominioValido }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "No se pudo agregar el dominio.");
+    if (!res.ok) throw new Error(extraerMensajeError(data, "No se pudo agregar el dominio."));
 
     input.value = "";
+    if (data.dominio_agregado) {
+      dominiosChuleados.add(data.dominio_agregado);
+    }
     renderizarConfiguracion(data.config);
-    mostrarAlerta(data.mensaje, "success");
+    actualizarEstado(data.mensaje, "exito");
   } catch (error) {
-    mostrarAlerta(error.message, "danger");
+    input.classList.add("is-invalid");
+    actualizarEstado(error.message, "error");
   }
 });
 
@@ -94,41 +196,73 @@ document.getElementById("formNuevaCorreccion").addEventListener("submit", async 
   const inputTypo = document.getElementById("inputTypo");
   const inputCorrecto = document.getElementById("inputCorrecto");
 
+  inputTypo.classList.remove("is-invalid");
+  inputCorrecto.classList.remove("is-invalid");
+
+  const typoValido = validarFormatoDominio(inputTypo.value, true);
+  const correctoValido = validarFormatoDominio(inputCorrecto.value, false);
+
+  if (!typoValido) {
+    inputTypo.classList.add("is-invalid");
+    actualizarEstado("El dominio mal escrito no tiene un formato válido (ej. gamil.com).", "alerta");
+    return;
+  }
+
+  if (!correctoValido) {
+    inputCorrecto.classList.add("is-invalid");
+    actualizarEstado("El dominio correcto no tiene un formato válido (ej. gmail.com).", "alerta");
+    return;
+  }
+
+  if (typoValido === correctoValido) {
+    inputTypo.classList.add("is-invalid");
+    inputCorrecto.classList.add("is-invalid");
+    actualizarEstado("El dominio mal escrito y el dominio correcto no pueden ser iguales.", "alerta");
+    return;
+  }
+
   try {
+    actualizarEstado("Guardando regla de corrección...", "info", true);
     const res = await fetch("/api/correcciones", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        typo: inputTypo.value.trim(),
-        dominio_correcto: inputCorrecto.value.trim(),
+        typo: typoValido,
+        dominio_correcto: correctoValido,
       }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "No se pudo guardar la corrección.");
+    if (!res.ok) throw new Error(extraerMensajeError(data, "No se pudo guardar la regla de corrección."));
 
     inputTypo.value = "";
     inputCorrecto.value = "";
     renderizarConfiguracion(data.config);
-    mostrarAlerta(data.mensaje, "success");
+    actualizarEstado(data.mensaje, "exito");
   } catch (error) {
-    mostrarAlerta(error.message, "danger");
+    actualizarEstado(error.message, "error");
   }
 });
 
 // --- 5. DETECTAR COLUMNAS AL SELECCIONAR EL EXCEL ---
 document.getElementById("inputExcel").addEventListener("change", async (e) => {
-  const archivo = e.target.files[0];
+  const input = e.target;
+  const archivo = input.files[0];
   const selectColumna = document.getElementById("selectColumna");
+
+  input.classList.remove("is-invalid", "is-valid");
+  selectColumna.classList.remove("is-invalid", "is-valid");
   document.getElementById("seccionResultados").classList.add("d-none");
 
   if (!archivo) {
     selectColumna.disabled = true;
-    selectColumna.innerHTML = '<option value="">Primero selecciona un archivo Excel...</option>';
+    selectColumna.innerHTML = '<option value="">Selecciona primero un archivo...</option>';
+    actualizarEstado("Esperando archivo. Carga un Excel para iniciar.", "info");
     return;
   }
 
   selectColumna.disabled = true;
   selectColumna.innerHTML = '<option value="">Leyendo columnas del archivo...</option>';
+  actualizarEstado(`Analizando estructura de "${archivo.name}"...`, "info", true);
 
   try {
     const formData = new FormData();
@@ -140,9 +274,7 @@ document.getElementById("inputExcel").addEventListener("change", async (e) => {
     });
     const data = await res.json();
 
-    if (!res.ok) {
-      throw new Error(data.detail || "No se pudieron leer las columnas del Excel.");
-    }
+    if (!res.ok) throw new Error(extraerMensajeError(data, "No se pudieron leer las columnas del Excel."));
 
     selectColumna.innerHTML = '<option value="">-- Elige la columna de correos --</option>';
     let columnaSugerida = "";
@@ -153,7 +285,6 @@ document.getElementById("inputExcel").addEventListener("change", async (e) => {
       option.textContent = col;
       selectColumna.appendChild(option);
 
-      // Preseleccionar automáticamente si encuentra palabras clave
       const lower = col.toLowerCase();
       if (!columnaSugerida && (lower.includes("correo") || lower.includes("mail"))) {
         columnaSugerida = col;
@@ -162,12 +293,19 @@ document.getElementById("inputExcel").addEventListener("change", async (e) => {
 
     if (columnaSugerida) {
       selectColumna.value = columnaSugerida;
+      selectColumna.classList.add("is-valid");
     }
 
+    input.classList.add("is-valid");
     selectColumna.disabled = false;
+    actualizarEstado(
+      `Archivo cargado (${data.columnas.length} columnas detectadas). Verifica la columna y presiona Limpiar.`,
+      "alerta"
+    );
   } catch (error) {
-    selectColumna.innerHTML = '<option value="">Error al leer columnas</option>';
-    mostrarAlerta(error.message, "danger");
+    input.classList.add("is-invalid");
+    selectColumna.innerHTML = '<option value="">Archivo no válido</option>';
+    actualizarEstado(error.message, "error");
   }
 });
 
@@ -178,22 +316,30 @@ document.getElementById("formProcesar").addEventListener("submit", async (e) => 
   const inputArchivo = document.getElementById("inputExcel");
   const selectColumna = document.getElementById("selectColumna");
   const btnProcesar = document.getElementById("btnProcesar");
-  const spinner = document.getElementById("spinnerProcesar");
+
+  inputArchivo.classList.remove("is-invalid");
+  selectColumna.classList.remove("is-invalid");
 
   try {
     if (!inputArchivo.files.length) {
-      throw new Error("Por favor selecciona un archivo Excel antes de continuar.");
+      inputArchivo.classList.add("is-invalid");
+      throw new Error("Selecciona un archivo Excel antes de continuar.");
     }
     if (!selectColumna.value.trim()) {
-      throw new Error("Debes elegir la columna donde están los correos electrónicos.");
+      selectColumna.classList.add("is-invalid");
+      throw new Error("Elige la columna donde están los correos electrónicos.");
+    }
+    if (dominiosChuleados.size === 0) {
+      throw new Error("Marca al menos un dominio permitido antes de limpiar el archivo.");
     }
 
     btnProcesar.disabled = true;
-    spinner.classList.remove("d-none");
+    actualizarEstado("Limpiando, normalizando y validando registros...", "info", true);
 
     const formData = new FormData();
     formData.append("archivo", inputArchivo.files[0]);
     formData.append("columna_correo", selectColumna.value);
+    formData.append("dominios_seleccionados", JSON.stringify(Array.from(dominiosChuleados)));
 
     const res = await fetch("/api/procesar", {
       method: "POST",
@@ -201,34 +347,32 @@ document.getElementById("formProcesar").addEventListener("submit", async (e) => 
     });
     const data = await res.json();
 
-    if (!res.ok) {
-      throw new Error(data.detail || "Ocurrió un error al procesar el archivo.");
-    }
+    if (!res.ok) throw new Error(extraerMensajeError(data, "Ocurrió un error al procesar el archivo."));
 
-    // Guardar archivos en memoria para descarga
     archivoValidosBase64 = data.archivo_validos;
     archivoInvalidosBase64 = data.archivo_invalidos;
 
-    // Actualizar estadísticas
     document.getElementById("statTotal").textContent = data.resumen.total_registros;
     document.getElementById("statValidos").textContent = data.resumen.validos;
     document.getElementById("statInvalidos").textContent = data.resumen.invalidos;
     document.getElementById("statCorregidos").textContent = data.resumen.corregidos_o_normalizados;
 
     document.getElementById("seccionResultados").classList.remove("d-none");
-    mostrarAlerta("¡Limpieza completada! Ya puedes descargar los dos archivos Excel.", "success");
+    actualizarEstado(
+      `Proceso finalizado: ${data.resumen.validos} válidos y ${data.resumen.invalidos} inválidos listos para descargar.`,
+      "exito"
+    );
   } catch (error) {
-    mostrarAlerta(error.message, "danger");
+    actualizarEstado(error.message, "error");
   } finally {
     btnProcesar.disabled = false;
-    spinner.classList.add("d-none");
   }
 });
 
 // --- 7. DESCARGAR ARCHIVOS EXCEL DESDE BASE64 ---
 function descargarExcel(base64Data, nombreArchivo) {
   if (!base64Data) {
-    mostrarAlerta("No hay datos disponibles para descargar.", "warning");
+    actualizarEstado("No hay archivo generado para descargar.", "alerta");
     return;
   }
   const byteCharacters = atob(base64Data);
@@ -236,8 +380,7 @@ function descargarExcel(base64Data, nombreArchivo) {
   for (let i = 0; i < byteCharacters.length; i++) {
     byteNumbers[i] = byteCharacters.charCodeAt(i);
   }
-  const byteArray = new Uint8Array(byteNumbers);
-  const blob = new Blob([byteArray], {
+  const blob = new Blob([new Uint8Array(byteNumbers)], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
 
@@ -259,31 +402,4 @@ document.getElementById("btnDescargarInvalidos").addEventListener("click", () =>
   descargarExcel(archivoInvalidosBase64, "Correos_Invalidos_Vacios.xlsx");
 });
 
-// Inicializar datos al abrir la página
 document.addEventListener("DOMContentLoaded", cargarConfiguracion);
-
-function renderizarConfiguracion(config) {
-  // 1. Cápsulas individuales de dominios válidos (columnas de máximo 10)
-  const listaDominios = document.getElementById("listaDominios");
-  listaDominios.innerHTML = "";
-  config.dominios_validos.forEach((dom) => {
-    const badge = document.createElement("span");
-    badge.className = "badge-dominio";
-    badge.textContent = dom;
-    listaDominios.appendChild(badge);
-  });
-
-  // 2. Cápsulas en pareja para correcciones frecuentes (columnas de máximo 10)
-  const listaCorrecciones = document.getElementById("listaCorrecciones");
-  listaCorrecciones.innerHTML = "";
-  Object.entries(config.correcciones).forEach(([typo, correcto]) => {
-    const capsula = document.createElement("div");
-    capsula.className = "capsula-pareja";
-    capsula.innerHTML = `
-      <span class="capsula-typo">${typo}</span>
-      <span class="capsula-flecha">→</span>
-      <span class="capsula-correcto">${correcto}</span>
-    `;
-    listaCorrecciones.appendChild(capsula);
-  });
-}

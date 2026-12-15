@@ -16,17 +16,19 @@ class ErrorValidacionExcel(Exception):
 
 
 def cargar_configuracion(ruta_json: Path) -> dict:
-    try:
-        with open(ruta_json, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except FileNotFoundError:
-        raise ErrorValidacionExcel(
-            "No se encontró el archivo de configuración 'dominios.json'. Verifica la carpeta 'data'."
-        )
-    except json.JSONDecodeError:
-        raise ErrorValidacionExcel(
-            "El archivo 'dominios.json' tiene un formato inválido. Revisa que no falten comas o llaves."
-        )
+    if not ruta_json.exists():
+        raise ErrorValidacionExcel(f"No se encontró el archivo de configuración en {ruta_json}")
+    with open(ruta_json, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    # Compatibilidad si el JSON aún tiene el formato viejo de lista simple
+    if "dominios" not in data and "dominios_validos" in data:
+        basicos_defecto = {"gmail.com", "hotmail.com", "outlook.com", "yahoo.com", "icloud.com", "live.com"}
+        data["dominios"] = [
+            {"dominio": d, "basico": d in basicos_defecto}
+            for d in data["dominios_validos"]
+        ]
+    return data
 
 
 def guardar_configuracion(ruta_json: Path, data: dict) -> None:
@@ -87,113 +89,131 @@ def corregir_dominio(dominio: str, dominios_validos: list, correcciones: dict) -
         return coincidencias[0]
     return dominio
 
+REGEX_CORREO_FINAL = re.compile(r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,12}$")
+
+
+def limpiar_correo_individual(valor_crudo, correcciones: dict, dominios_permitidos: set) -> tuple[str, bool, bool, str]:
+    """
+    Limpia, normaliza y valida un correo individual.
+    Retorna: (correo_final, es_valido, fue_modificado, motivo_rechazo)
+    """
+    if pd.isna(valor_crudo):
+        return "", False, False, "Celda vacía"
+
+    original = str(valor_crudo).strip()
+    if not original or original.lower() in {"nan", "none", "null", "n/a", "-"}:
+        return "", False, False, "Celda vacía o sin dato"
+
+    # 1. Minúsculas, quitar espacios internos y tildes/diacríticos
+    limpio = original.lower().replace(" ", "")
+    limpio = "".join(
+        c for c in unicodedata.normalize("NFD", limpio)
+        if unicodedata.category(c) != "Mn"
+    )
+    # Quitar comas o puntos sobrantes al inicio/final
+    limpio = limpio.strip(".,;:")
+
+    if "@" not in limpio or limpio.count("@") != 1:
+        return limpio, False, limpio != original, "Formato sin '@' único"
+
+    usuario, dominio = limpio.split("@", 1)
+
+    if not usuario or not dominio:
+        return limpio, False, limpio != original, "Usuario o dominio vacío"
+
+    # 2. Aplicar regla de corrección de dominio si existe en dominios.json
+    if dominio in correcciones:
+        dominio = correcciones[dominio]
+
+    correo_final = f"{usuario}@{dominio}"
+    fue_modificado = correo_final != original
+
+    # 3. Validar sintaxis general
+    if not REGEX_CORREO_FINAL.match(correo_final):
+        return correo_final, False, fue_modificado, "Sintaxis de correo inválida"
+
+    # 4. Validar que el dominio esté dentro de los chuleados por el usuario
+    if dominio not in dominios_permitidos:
+        return correo_final, False, fue_modificado, f"Dominio no autorizado ({dominio})"
+
+    return correo_final, True, fue_modificado, ""
+
 
 def procesar_excel(
-    archivo_bytes: bytes,
+    contenido_bytes: bytes,
     columna_correo: str,
-    ruta_json: Path
-) -> tuple[BytesIO, BytesIO, dict]:
-    # 1. Validar que haya seleccionado o escrito un nombre de columna
-    if not columna_correo or not columna_correo.strip():
-        raise ErrorValidacionExcel("Debes seleccionar o escribir el nombre de la columna de correos.")
-
-    # 2. Validar el archivo
-    if not archivo_bytes:
-        raise ErrorValidacionExcel("El archivo Excel está vacío.")
-
+    ruta_json: Path,
+    dominios_activos: list[str] | None = None
+):
     config = cargar_configuracion(ruta_json)
-    dominios_validos = set(config["dominios_validos"])
-    correcciones = config["correcciones"]
 
+    # Si el frontend envió los dominios chuleados, usamos esos; si no, usamos los básicos
+    if dominios_activos is not None:
+        dominios_permitidos = {d.strip().lower() for d in dominios_activos if d.strip()}
+    else:
+        dominios_permitidos = {
+            item["dominio"].lower() for item in config.get("dominios", []) if item.get("basico")
+        }
+
+    if not dominios_permitidos:
+        raise ErrorValidacionExcel("Debes seleccionar al menos un dominio permitido antes de procesar.")
+
+    correcciones = {k.lower(): v.lower() for k, v in config.get("correcciones", {}).items()}
+
+    # Leer el archivo Excel desde bytes
     try:
-        df = pd.read_excel(BytesIO(archivo_bytes), dtype=str)
-    except (ValueError, BadZipFile, Exception):
-        raise ErrorValidacionExcel(
-            "No se pudo abrir el archivo. Asegúrate de que sea un Excel real (.xlsx o .xls) y no esté abierto o dañado."
-        )
+        df = pd.read_excel(io.BytesIO(contenido_bytes), dtype=str)
+    except Exception as e:
+        raise ErrorValidacionExcel(f"No se pudo leer el archivo Excel: {e}")
 
     if df.empty:
-        raise ErrorValidacionExcel("El archivo Excel tiene encabezados, pero no contiene ninguna fila con datos.")
+        raise ErrorValidacionExcel("El archivo Excel está vacío.")
 
-    # Normalizar encabezados igual que en obtener_columnas_excel
-    columnas_normalizadas = []
-    for idx, col in enumerate(df.columns, start=1):
-        nombre = str(col).strip()
-        if not nombre or nombre.startswith("Unnamed:"):
-            columnas_normalizadas.append(f"Columna {idx} (Sin nombre)")
-        else:
-            columnas_normalizadas.append(nombre)
-    df.columns = columnas_normalizadas
-
-    columna_objetivo = columna_correo.strip()
-
-    # 3. Validar que la columna exista
-    if columna_objetivo not in df.columns:
-        raise ErrorValidacionExcel(
-            f"No se encontró la columna '{columna_objetivo}'. "
-            f"Revisa que el nombre coincida exactamente con alguna de estas: {', '.join(df.columns)}"
-        )
+    if columna_correo not in df.columns:
+        raise ErrorValidacionExcel(f"La columna '{columna_correo}' no existe en el archivo.")
 
     filas_validas = []
     filas_invalidas = []
-    corregidos_count = 0
+    total_corregidos = 0
 
     for _, fila in df.iterrows():
         fila_dict = fila.to_dict()
-        correo_original = fila_dict.get(columna_objetivo, "")
-        correo_limpio = normalizar_texto(correo_original)
+        correo_limpio, es_valido, fue_modificado, motivo = limpiar_correo_individual(
+            fila_dict.get(columna_correo),
+            correcciones,
+            dominios_permitidos
+        )
 
-        if not correo_limpio:
-            fila_dict["Motivo_Invalidez"] = "Correo vacío"
+        if fue_modificado and es_valido:
+            total_corregidos += 1
+
+        if es_valido:
+            fila_dict[columna_correo] = correo_limpio
+            filas_validas.append(fila_dict)
+        else:
+            fila_dict["Motivo_Rechazo"] = motivo
             filas_invalidas.append(fila_dict)
-            continue
-
-        if correo_limpio.count("@") != 1:
-            fila_dict["Motivo_Invalidez"] = "Formato sin @ o con múltiples @"
-            filas_invalidas.append(fila_dict)
-            continue
-
-        usuario, dominio = correo_limpio.split("@")
-        dominio_corregido = corregir_dominio(dominio, list(dominios_validos), correcciones)
-        correo_final = f"{usuario}@{dominio_corregido}"
-
-        if not EMAIL_REGEX.match(correo_final):
-            fila_dict["Motivo_Invalidez"] = "Caracteres o estructura inválida"
-            filas_invalidas.append(fila_dict)
-            continue
-
-        if dominio_corregido not in dominios_validos:
-            fila_dict["Motivo_Invalidez"] = f"Dominio no autorizado ({dominio_corregido})"
-            filas_invalidas.append(fila_dict)
-            continue
-
-        if correo_final != str(correo_original).strip():
-            corregidos_count += 1
-
-        fila_dict[columna_objetivo] = correo_final
-        filas_validas.append(fila_dict)
 
     df_validos = pd.DataFrame(filas_validas, columns=df.columns)
-    df_invalidos = pd.DataFrame(
-        filas_invalidas,
-        columns=list(df.columns) + ["Motivo_Invalidez"]
-    )
+    columnas_invalidos = list(df.columns) + ["Motivo_Rechazo"]
+    df_invalidos = pd.DataFrame(filas_invalidas, columns=columnas_invalidos)
 
-    buffer_validos = BytesIO()
-    with pd.ExcelWriter(buffer_validos, engine="openpyxl") as writer:
-        df_validos.to_excel(writer, index=False, sheet_name="Correos_Validos")
-    buffer_validos.seek(0)
+    # Exportar ambos DataFrames a buffers de memoria en formato .xlsx
+    buf_validos = io.BytesIO()
+    with pd.ExcelWriter(buf_validos, engine="openpyxl") as writer:
+        df_validos.to_excel(writer, index=False, sheet_name="Validos")
+    buf_validos.seek(0)
 
-    buffer_invalidos = BytesIO()
-    with pd.ExcelWriter(buffer_invalidos, engine="openpyxl") as writer:
-        df_invalidos.to_excel(writer, index=False, sheet_name="Correos_Invalidos")
-    buffer_invalidos.seek(0)
+    buf_invalidos = io.BytesIO()
+    with pd.ExcelWriter(buf_invalidos, engine="openpyxl") as writer:
+        df_invalidos.to_excel(writer, index=False, sheet_name="Invalidos")
+    buf_invalidos.seek(0)
 
     resumen = {
         "total_registros": len(df),
         "validos": len(df_validos),
         "invalidos": len(df_invalidos),
-        "corregidos_o_normalizados": corregidos_count,
+        "corregidos_o_normalizados": total_corregidos,
     }
 
-    return buffer_validos, buffer_invalidos, resumen
+    return buf_validos, buf_invalidos, resumen
