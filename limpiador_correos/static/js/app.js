@@ -533,9 +533,21 @@ async function inicializarContadorUsuarios() {
   const elemento = document.getElementById("contadorUsuarios");
   if (!elemento) return;
 
+  const claveVisita = "jspy_dlov_usuario_registrado_v1";
+  const yaRegistrado = localStorage.getItem(claveVisita);
+
   try {
-    const respuesta = await fetch("/api/visitas/registrar", { method: "POST" });
-    if (respuesta.ok) {
+    let respuesta;
+    if (!yaRegistrado) {
+      respuesta = await fetch("/api/visitas/registrar", { method: "POST" });
+      if (respuesta.ok) {
+        localStorage.setItem(claveVisita, "true");
+      }
+    } else {
+      respuesta = await fetch("/api/visitas");
+    }
+
+    if (respuesta && respuesta.ok) {
       const data = await respuesta.json();
       const total = data.usuarios || 1;
       elemento.textContent = typeof formatearCompacto === "function"

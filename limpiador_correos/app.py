@@ -301,9 +301,12 @@ async def procesar_archivo(
     }
 HISTORICO_PATH = BASE_DIR / "data" / "uso_historico.json"
 
-
 def _hash_visitante(request: Request) -> str:
-    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "")
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        ip = forwarded.split(",")[0].strip()
+    else:
+        ip = request.client.host if request.client else ""
     ua = request.headers.get("user-agent", "")
     raw = f"{ip}|{ua}".encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:16]
