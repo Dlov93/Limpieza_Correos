@@ -1,17 +1,16 @@
 import base64
+import hashlib
+import io
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+
+import pandas as pd
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-import io
-import pandas as pd
-from fastapi.responses import FileResponse, StreamingResponse
-import hashlib
-from datetime import datetime, timezone
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 
 from core.cleaner import (
     ErrorValidacionExcel,
@@ -23,9 +22,9 @@ from core.cleaner import (
 
 BASE_DIR = Path(__file__).resolve().parent
 RUTA_JSON = BASE_DIR / "data" / "dominios.json"
+HISTORICO_PATH = BASE_DIR / "data" / "uso_historico.json"
 STATIC_DIR = BASE_DIR / "static"
 
-STATS_PATH = BASE_DIR / "data" / "stats.json"
 # Reglas de validación anti-basura
 REGEX_DOMINIO = re.compile(
     r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,12}$"
@@ -73,6 +72,53 @@ def limpiar_y_validar_dominio(valor: str, es_typo: bool = False) -> str:
     return limpio
 
 
+def _hash_visitante(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        ip = forwarded.split(",")[0].strip()
+    else:
+        ip = request.client.host if request.client else ""
+    ua = request.headers.get("user-agent", "")
+    raw = f"{ip}|{ua}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def _cargar_historico() -> dict:
+    HISTORICO_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if not HISTORICO_PATH.exists():
+        data = {"usuarios_unicos": [], "eventos": []}
+        HISTORICO_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        return data
+    try:
+        data = json.loads(HISTORICO_PATH.read_text(encoding="utf-8"))
+        if "usuarios_unicos" not in data:
+            data["usuarios_unicos"] = []
+        if "eventos" not in data:
+            data["eventos"] = []
+        return data
+    except Exception:
+        return {"usuarios_unicos": [], "eventos": []}
+
+
+def registrar_uso(request: Request, evento: str, total_filas: int | None = None) -> int:
+    data = _cargar_historico()
+    vh = _hash_visitante(request)
+    if vh not in data["usuarios_unicos"]:
+        data["usuarios_unicos"].append(vh)
+
+    registro = {
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "evento": evento,
+        "visitor": vh,
+    }
+    if total_filas is not None:
+        registro["total_filas"] = total_filas
+
+    data["eventos"].append(registro)
+    HISTORICO_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return len(data["usuarios_unicos"])
+
+
 @app.get("/")
 def servir_inicio():
     return FileResponse(STATIC_DIR / "index.html")
@@ -84,6 +130,7 @@ def obtener_config():
         return cargar_configuracion(RUTA_JSON)
     except ErrorValidacionExcel as e:
         raise HTTPException(status_code=400, detail=str(e))
+
 
 @app.get("/api/ejemplo-excel")
 def descargar_excel_ejemplo():
@@ -115,6 +162,7 @@ def descargar_excel_ejemplo():
         headers=headers,
     )
 
+
 @app.post("/api/dominios")
 def agregar_dominio(item: NuevoDominioRequest):
     try:
@@ -139,7 +187,6 @@ def agregar_dominio(item: NuevoDominioRequest):
             detail=f"'{dominio}' está registrado como error tipográfico hacia '{regla_existente['correcto']}'."
         )
 
-    # Se guarda como NO básico (desmarcado por defecto para otros usuarios)
     lista_actual.append({"dominio": dominio, "basico": False})
     lista_actual.sort(key=lambda x: (not x["basico"], x["dominio"]))
     config["dominios"] = lista_actual
@@ -197,7 +244,6 @@ def agregar_correccion(item: NuevaCorreccionRequest):
     if any(c["typo"] == typo for c in lista_correcciones):
         raise HTTPException(status_code=400, detail=f"La regla para '{typo}' ya existe en el listado.")
 
-    # Se guarda como NO básico (desmarcado por defecto para otros usuarios)
     lista_correcciones.append({
         "typo": typo,
         "correcto": correcto,
@@ -288,64 +334,14 @@ async def procesar_archivo(
     except Exception:
         raise HTTPException(status_code=500, detail="Error interno al procesar los datos del Excel.")
 
-    registrar_uso(request, "procesar_excel")
-    
-    total_filas = resumen.get("total", None) if isinstance(resumen, dict) else None 
+    total_filas = resumen.get("total_registros") if isinstance(resumen, dict) else None
     registrar_uso(request, "procesar_excel", total_filas=total_filas)
-    
+
     return {
         "resumen": resumen,
         "archivo_validos": base64.b64encode(buf_validos.getvalue()).decode("utf-8"),
         "archivo_invalidos": base64.b64encode(buf_invalidos.getvalue()).decode("utf-8"),
-        
     }
-HISTORICO_PATH = BASE_DIR / "data" / "uso_historico.json"
-
-def _hash_visitante(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        ip = forwarded.split(",")[0].strip()
-    else:
-        ip = request.client.host if request.client else ""
-    ua = request.headers.get("user-agent", "")
-    raw = f"{ip}|{ua}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
-
-
-def _cargar_historico() -> dict:
-    HISTORICO_PATH.parent.mkdir(parents=True, exist_ok=True)
-    if not HISTORICO_PATH.exists():
-        data = {"usuarios_unicos": [], "eventos": []}
-        HISTORICO_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        return data
-    try:
-        data = json.loads(HISTORICO_PATH.read_text(encoding="utf-8"))
-        if "usuarios_unicos" not in data:
-            data["usuarios_unicos"] = []
-        if "eventos" not in data:
-            data["eventos"] = []
-        return data
-    except Exception:
-        return {"usuarios_unicos": [], "eventos": []}
-
-
-def registrar_uso(request: Request, evento: str, total_filas: int | None = None) -> int:
-    data = _cargar_historico()
-    vh = _hash_visitante(request)
-    if vh not in data["usuarios_unicos"]:
-        data["usuarios_unicos"].append(vh)
-
-    registro = {
-        "ts": datetime.now(timezone.utc).isoformat(),
-        "evento": evento,
-        "visitor": vh,
-    }
-    if total_filas is not None:
-        registro["total_filas"] = total_filas
-
-    data["eventos"].append(registro)
-    HISTORICO_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    return len(data["usuarios_unicos"])
 
 
 @app.get("/api/visitas")
