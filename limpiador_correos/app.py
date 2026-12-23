@@ -9,6 +9,9 @@ from pydantic import BaseModel
 import io
 import pandas as pd
 from fastapi.responses import FileResponse, StreamingResponse
+import hashlib
+from datetime import datetime, timezone
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 
 from core.cleaner import (
     ErrorValidacionExcel,
@@ -248,6 +251,7 @@ async def leer_columnas(archivo: UploadFile = File(...)):
 
 @app.post("/api/procesar")
 async def procesar_archivo(
+    request: Request,
     archivo: UploadFile = File(...),
     columna_correo: str = Form(""),
     dominios_seleccionados: str = Form("[]"),
@@ -284,27 +288,73 @@ async def procesar_archivo(
     except Exception:
         raise HTTPException(status_code=500, detail="Error interno al procesar los datos del Excel.")
 
+    registrar_uso(request, "procesar_excel")
+    
+    total_filas = resumen.get("total", None) if isinstance(resumen, dict) else None 
+    registrar_uso(request, "procesar_excel", total_filas=total_filas)
+    
     return {
         "resumen": resumen,
         "archivo_validos": base64.b64encode(buf_validos.getvalue()).decode("utf-8"),
         "archivo_invalidos": base64.b64encode(buf_invalidos.getvalue()).decode("utf-8"),
+        
     }
-def leer_contador() -> int:
-    if not STATS_PATH.exists():
-        STATS_PATH.write_text('{"usuarios": 1}', encoding="utf-8")
-        return 1
+HISTORICO_PATH = BASE_DIR / "data" / "uso_historico.json"
+
+
+def _hash_visitante(request: Request) -> str:
+    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "")
+    ua = request.headers.get("user-agent", "")
+    raw = f"{ip}|{ua}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def _cargar_historico() -> dict:
+    HISTORICO_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if not HISTORICO_PATH.exists():
+        data = {"usuarios_unicos": [], "eventos": []}
+        HISTORICO_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        return data
     try:
-        data = json.loads(STATS_PATH.read_text(encoding="utf-8"))
-        return int(data.get("usuarios", 1))
+        data = json.loads(HISTORICO_PATH.read_text(encoding="utf-8"))
+        if "usuarios_unicos" not in data:
+            data["usuarios_unicos"] = []
+        if "eventos" not in data:
+            data["eventos"] = []
+        return data
     except Exception:
-        return 1
+        return {"usuarios_unicos": [], "eventos": []}
+
+
+def registrar_uso(request: Request, evento: str, total_filas: int | None = None) -> int:
+    data = _cargar_historico()
+    vh = _hash_visitante(request)
+    if vh not in data["usuarios_unicos"]:
+        data["usuarios_unicos"].append(vh)
+
+    registro = {
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "evento": evento,
+        "visitor": vh,
+    }
+    if total_filas is not None:
+        registro["total_filas"] = total_filas
+
+    data["eventos"].append(registro)
+    HISTORICO_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return len(data["usuarios_unicos"])
+
 
 @app.get("/api/visitas")
 def obtener_visitas():
-    return {"usuarios": leer_contador()}
+    data = _cargar_historico()
+    return {
+        "usuarios": len(data["usuarios_unicos"]),
+        "total_eventos": len(data["eventos"]),
+    }
+
 
 @app.post("/api/visitas/registrar")
-def registrar_visita():
-    total = leer_contador() + 1
-    STATS_PATH.write_text(json.dumps({"usuarios": total}, indent=2), encoding="utf-8")
+def registrar_visita(request: Request):
+    total = registrar_uso(request, "visita")
     return {"usuarios": total}
